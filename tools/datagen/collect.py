@@ -2084,6 +2084,108 @@ def _tool_axis(cand):
     return np.array([math.cos(cand["yaw"]), math.sin(cand["yaw"]), 0.0])
 
 
+READY = {}          # fixBuild3c: per-episode READY configuration per arm (ep._ready holds it; this dict is unused across episodes)
+
+
+def _rank1(side, q_now, pose, obs, osph):
+    """Best goal-set IK solution for one pose seeded from q_now: (q, travel_deg J1-6, j7_deg) or None."""
+    try:
+        rk = pl.call("ik_rank", side=side, q_now=list(map(float, q_now))[:7], poses=[pose], obstacles=obs, other_spheres=osph)
+    except Exception:
+        return None
+    pp = rk.get("per_pose") or []
+    return (list(pp[0]["q"]), float(pp[0]["travel_deg"]), float(pp[0].get("j7_deg", 0.0))) if pp else None
+
+
+def _ensure_ready(ep, side, o, goal, obs, osph, zf):
+    """fixBuild3c (coordinator, 60001 root cause): from HOME the side-grasp IK of the table and slot grasps sits on a far branch
+    (ranked travel 455-909 deg, joint 7 about 180 deg), so a per-skill reconfiguration over the 450 deg cap was needed. Define a
+    READY configuration on the grasp branch once per episode: goal-set IK (seeded from HOME, then re-seeded from those solutions)
+    for the pre-grasp poses of the table grasp of the perceived cup and of the slot grasp at the measured cup place, both at
+    the first slot approach yaw; keep the candidate from which both grasps are nearest (sum of ranked IK travel, each within the
+    caps), move HOME -> READY once (cuRobo plan_cspace, collision-checked, within the cap per segment; split at the joint-space
+    midpoint into two checked segments if one segment would exceed it), report the travel, and return to READY between skills.
+    The 450 deg cap is unchanged. Returns the diagnostic dict (also ep._ready_diag)."""
+    st = getattr(ep, "_ready", None) or {}
+    if side in st:
+        return ep._ready_diag
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+    diag = {"side": side, "cap_deg": cap}
+    try:
+        d = _spout_dir(side, goal["xy"], SPOUT_MIXES[0]); th = math.atan2(d[1], d[0])
+        gt = W.side_grasp_candidates(o, th, spread_deg=(0,), z_frac=zf)[0]
+        os_ = dict(o, pos=[float(goal["xy"][0]), float(goal["xy"][1]), float(goal["z_base"])])
+        gs = W.side_grasp_candidates(os_, th, spread_deg=(0,), z_frac=zf)[0]
+
+        def pre_(g):
+            return {"pos": (np.asarray(g["pos"], float) - 0.10 * _tool_axis(g) + np.array([0.0, 0.0, 0.05])).tolist(), "quat": list(g["quat"])}
+        G = {"table": {"pos": list(gt["pos"]), "quat": list(gt["quat"])}, "slot": {"pos": list(gs["pos"]), "quat": list(gs["quat"])}}
+        PR = {"table": pre_(gt), "slot": pre_(gs)}
+        q0 = ep.q(side).tolist(); cands = []
+        for k in ("table", "slot"):
+            r_ = _rank1(side, q0, PR[k], obs, osph)
+            if r_ is not None:
+                cands.append(("%s pre-grasp from HOME" % k, r_[0]))
+                for k2 in ("table", "slot"):
+                    r2 = _rank1(side, r_[0], PR[k2], obs, osph)
+                    if r2 is not None:
+                        cands.append(("%s pre-grasp re-seeded from the %s one" % (k2, k), r2[0]))
+        scored = []
+        for nm, qc in cands:
+            rt = _rank1(side, qc, G["table"], obs, osph); rs = _rank1(side, qc, G["slot"], obs, osph)
+            if rt is None or rt[1] > cap or rt[2] > cap7:
+                continue
+            ok_s = rs is not None and rs[1] <= cap and rs[2] <= cap7
+            scored.append((0 if ok_s else 1, rt[1] + (rs[1] if ok_s else 0.0), nm, qc, rt[1], rs[1] if rs else None))
+        scored.sort(key=lambda x: (x[0], x[1]))
+        diag["candidates"] = [{"source": s_[2], "table_grasp_travel_deg": round(s_[4], 0), "slot_grasp_travel_deg": None if s_[5] is None else round(s_[5], 0),
+                               "slot_reachable": s_[0] == 0} for s_ in scored[:6]]
+        diag["from_home_ranked"] = {"table": None, "slot": None}
+        for k in ("table", "slot"):
+            r_ = _rank1(side, q0, G[k], obs, osph); diag["from_home_ranked"][k] = None if r_ is None else round(r_[1], 0)
+        for s_ in scored[:4]:
+            qc = s_[3]; segs = []
+            a_ = pl.plan_cspace(side=side, q_start=q0, q_goal=qc, obstacles=obs, other_spheres=osph)
+            if a_.get("success") and joint_travel_deg(q0, a_["traj"]["q"]) <= cap:
+                segs = [a_["traj"]]
+            else:
+                qm = ((np.asarray(q0[:7]) + np.asarray(qc[:7])) / 2.0).tolist()
+                m1 = pl.plan_cspace(side=side, q_start=q0, q_goal=qm, obstacles=obs, other_spheres=osph)
+                m2 = pl.plan_cspace(side=side, q_start=qm, q_goal=qc, obstacles=obs, other_spheres=osph) if m1.get("success") else {}
+                if m1.get("success") and m2.get("success") and joint_travel_deg(q0, m1["traj"]["q"]) <= cap and joint_travel_deg(qm, m2["traj"]["q"]) <= cap:
+                    segs = [m1["traj"], m2["traj"]]
+            if not segs:
+                continue
+            sl = float(_fx("stage_slowdown", 2.0)); tv = []; qs_ = q0
+            for tr in segs:
+                tv.append(round(joint_travel_deg(qs_, tr["q"]), 0)); qs_ = tr["q"][-1]
+                ep.phase = "to_ready"; ep.follow(side, dict(tr, dt=tr["dt"] * sl), C.GRIPPER_OPEN)
+            st[side] = list(qc); ep._ready = st
+            diag.update(ok=True, source=s_[2], q=[round(float(v), 4) for v in qc], segments=len(segs), travel_deg=tv,
+                        table_grasp_travel_from_ready_deg=round(s_[4], 0), slot_grasp_travel_from_ready_deg=None if s_[5] is None else round(s_[5], 0))
+            ep._ready_diag = diag; return diag
+        diag.update(ok=False, why="no READY candidate plannable within the cap (%d scored of %d)" % (len(scored), len(cands)))
+    except TravelCapError as ex_:
+        diag.update(ok=False, why=str(ex_)[:200])
+    except Exception as ex_:
+        diag.update(ok=False, why="%s: %s" % (type(ex_).__name__, str(ex_)[:160]))
+    _fallback("XARM-READY-UNAVAILABLE", "pick", diag.get("why", "")[:200] + "; skills start from the current configuration")
+    ep._ready_diag = diag; return diag
+
+
+def _to_ready(ep, side, objects):
+    """Return to this episode's READY configuration (collision-checked plan_cspace within the cap). False if none/unplannable."""
+    qr = (getattr(ep, "_ready", None) or {}).get(side)
+    if qr is None:
+        return False
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
+    r_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(qr), obstacles=obs, other_spheres=osph)
+    if not r_.get("success") or joint_travel_deg(ep.q(side), r_["traj"]["q"]) > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):
+        return False
+    ep.phase = "return_ready"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return True
+
+
 def run_to_spout(ep, o=None, goal=None, side=None):
     """Side-grasp the cup on the table with the tool axis along a DIAGONAL approach into the brew recess, carry it to
     13 cm before the slot along that axis, slide in under the spout, set it on the drip tray, release and back out
@@ -2093,6 +2195,8 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]
     profile = (o.get("asset") or {}).get("part") == "cup"; lift = 0.05; tried = []
     h = o["dims"].get("h", 0.09); zf = max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h)
+    if _fx("ready_config", True):          # fixBuild3c: start the pick from READY on the grasp branch (once per episode)
+        _ensure_ready(ep, side, o, goal, obs, osph, zf)
     # cup-reliability round 1: the slot needs the tool along the slot axis at insertion, but the cup is axisymmetric, so
     # the GRASP yaw may differ: grasp at a reachable yaw and turn the tool about the vertical during the carry. Pass 1 is
     # exactly the previous behaviour (grasp yaw == slot yaw); pass 2 adds re-yawed grasps (SPOUT_REGRASP_YAWS). In the
@@ -3201,6 +3305,8 @@ def return_home(ep, side, objects):
     to_spout approach swept the gripper through the cup."""
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
+    if _fx("ready_config", True) and _to_ready(ep, side, objects):      # fixBuild3c: between skills the arm waits at READY
+        return True
     hf = pl.fk(side=side, q=HOME.tolist()); best = None
     for _ in range(5):
         r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
@@ -4490,6 +4596,7 @@ def run_station_primitives(ep):
                         ev_t["grasp_trace_write_error"] = str(ex2_)[:120]
                 TRACE.reset(None)
         ev_t["slot_cost"] = getattr(ep, "_slot_eval", None)          # fixBuild3: evaluation-only cost of the slot limits
+        meas["ready"] = getattr(ep, "_ready_diag", None)               # fixBuild3c: READY configuration (source, travel)
         away[side] = True; r_["stage"] = "pick:%s" % eid; stages.append(r_); meas["skill"] = fn.__name__
         meas["grasp_diag"] = getattr(ep, "grasp_diag", None)
         rr_ = getattr(ep, "_repick_result", None)
