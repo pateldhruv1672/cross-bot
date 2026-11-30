@@ -79,25 +79,51 @@ def joint_travel_deg(q_now, q_traj):
     return float(np.degrees(np.abs(Q - Q[0]).max(0)).sum())
 
 
+def _swing_policy():
+    return str(_fx("swing_policy", "slow"))
+
+
+def _refuse_cap():
+    """Joint-travel limit (J1-6) at which a plan is REFUSED: the cap under swing_policy 'refuse', none under 'slow' (Dhruv 19:28:
+    'let there be large swings but keep movements slower'); least travel is still preferred wherever candidates are ranked."""
+    return float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)) if _swing_policy() == "refuse" else float("inf")
+
+
+def _refuse_cap7():
+    return float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG)) if _swing_policy() == "refuse" else float("inf")
+
+
+SWING_SPEED_DEG_S = 30.0       # slow-swing policy: peak joint speed limit for a segment over the travel threshold
+SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next phase (60004: return_home 9 deg short after 1 s)
+
+
 def check_travel(ep, side, traj, where=None):
-    """Refuse a planned segment whose joint travel exceeds the cap, before any motion (raises TravelCapError)."""
-    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))
-    tv = joint_travel_deg(ep.q(side), traj["q"])
-    if tv > cap:
-        rec = {"phase": where or getattr(ep, "phase", None), "side": side, "travel_deg": round(tv, 0), "cap_deg": cap}
-        ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
-        raise TravelCapError("%s arm: planned %s segment would move %.0f deg of joint travel (limit %.0f deg); refused before any motion"
-                             % (side, rec["phase"], tv, cap))
-    Q7 = np.asarray(traj["q"], float)
+    """Travel check before any motion; returns the trajectory to execute. A segment over FIX travel_cap_deg on joints 1-6
+    (or joint 7 over j7_travel_cap_deg) is, under swing_policy 'slow' (default), uniformly time-scaled so the peak joint speed
+    stays at or below SWING_SPEED_DEG_S, recorded as a labelled slow-swing event (travel, scale, peak speeds; the follower adds
+    the peak tracking error and settles for SWING_SETTLE_S). Under 'refuse' it raises TravelCapError as before."""
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+    tv = joint_travel_deg(ep.q(side), traj["q"]); ep._last_swing = None
+    Q7 = np.asarray(traj["q"], float); j7 = 0.0
     if Q7.ndim == 2 and Q7.shape[1] >= 7:
         j7 = float(np.degrees(np.abs(Q7[:, 6] - float(np.asarray(ep.q(side), float)[6])).max()))
-        cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
-        if j7 > cap7:
-            rec = {"phase": where or getattr(ep, "phase", None), "side": side, "j7_deg": round(j7, 0), "cap_deg": cap7}
-            ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
-            raise TravelCapError("%s arm: planned %s segment would turn joint 7 by %.0f deg (limit %.0f deg); refused before any motion"
-                                 % (side, rec["phase"], j7, cap7))
-    return tv
+    if tv <= cap and j7 <= cap7:
+        return traj
+    ph = where or getattr(ep, "phase", None)
+    if _swing_policy() == "refuse":
+        rec = {"phase": ph, "side": side, "travel_deg": round(tv, 0), "j7_deg": round(j7, 0), "cap_deg": cap}
+        ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
+        raise TravelCapError("%s arm: planned %s segment would move %.0f deg of joint travel, joint 7 %.0f deg (limits %.0f / %.0f deg); refused before any motion"
+                             % (side, ph, tv, j7, cap, cap7))
+    dt = float(traj["dt"]); Qa = np.vstack([np.asarray(ep.q(side), float)[:7][None], Q7[:, :7]])
+    v = float(np.degrees(np.abs(np.diff(Qa, axis=0))).max() / max(dt, 1e-6)) if len(Qa) > 1 else 0.0
+    sc = max(1.0, v / float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S)))
+    ep._last_swing = {"event": "slow_swing", "phase": ph, "side": side, "travel_deg": round(tv, 0), "j7_deg": round(j7, 0), "threshold_deg": cap,
+                      "peak_joint_speed_deg_s": round(v, 1), "time_scale": round(sc, 2), "peak_joint_speed_after_deg_s": round(v / sc, 1),
+                      "speed_limit_deg_s": float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S)), "duration_s": round(dt * sc * len(Q7), 1)}
+    return dict(traj, dt=dt * sc)
+
+
 J7_TRAVEL_CAP_DEG = 360.0      # fixBuild3 (coordinator): joint 7 (flange roll) gets its own bound so a wrist wrap cannot slip through
 _EVAL_BP = [None]              # evaluation-only truth reader, set by the station runner; used only for evaluation_only receipts
 _SLOT_GEOM = [None]            # slot-pick limits for the current _side_pick (from _slot_limits), read by _grasp_tol/_straight_insert
@@ -158,7 +184,7 @@ def _ranked_goal_plan(side, q_start, goals, obs, osph, attach=None, upright=None
     seeded from and ranked by joint travel from q_start (joints 1-6, joint 7 bounded separately), then plan_cspace to the
     least-travel configuration under the travel caps. Returns the plan dict (success, traj, ik_rank) or None if no ranked
     configuration plans."""
-    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+    cap = _refuse_cap(); cap7 = _refuse_cap7()
     rk = pl.call("ik_rank", side=side, q_now=list(q_start)[:7], poses=list(goals), obstacles=obs, other_spheres=osph, attach=attach, other_held=other_held)
     tried = []
     for d in rk.get("per_pose") or []:
@@ -375,7 +401,9 @@ class Episode:
                 self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "fraction": round(f, 3), "volume_ml": round(p["volume_ml"], 1), "mass_kg": round(p["mass_kg"], 5)})
 
     def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
-        check_travel(self, side, traj)
+        traj = check_travel(self, side, traj); sw_ = getattr(self, "_last_swing", None)
+        if sw_ is not None:
+            settle_s = max(settle_s, SWING_SETTLE_S)
         self.acting = side
         if grip > 0.2 and (getattr(self, "grip_hold", None) or {}).get(side) is not None:      # cup-rootcause grip1: no jump to full close while holding
             grip = self.grip_hold[side]
@@ -384,7 +412,14 @@ class Episode:
             nxt = q[min(k + 1, len(q) - 1)]
             for i in range(n):
                 self.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); self.step()
-        self.settle(side, settle_s)
+            if sw_ is not None:
+                sw_["peak_tracking_err_deg"] = round(max(sw_.get("peak_tracking_err_deg", 0.0), float(np.max(np.abs(np.degrees(self.tgt[side][0] - self.q(side)))))), 2)
+        try:
+            self.settle(side, settle_s)
+        finally:
+            if sw_ is not None:
+                sw_["end_err_after_settle_deg"] = (getattr(self, "last_settle", None) or {}).get("max_joint_err_deg"); sw_["settle_s"] = settle_s
+                self.slow_swings = list(getattr(self, "slow_swings", None) or []) + [sw_]; self._last_swing = None
 
     def settle(self, side, max_s):
         """Hold the final target until the joints stop converging (bounded). Without it the next segment was planned from
@@ -721,8 +756,14 @@ def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
     declared with the contact band) and out of the slot (cup attached where the lift leaves it). Fails closed on any sample."""
     oh = _other_held(ep, side); rep_ = {"ok": True, "failed": None, "status": "ok", "segments": {}}
     p = _cup_pose(ep); hm = _held_model(o, p["pos"], p["quat"])
-    sup, con = place_contact(obs, [float(p["pos"][0]), float(p["pos"][1])], float(p["pos"][2]), p["pos"])
+    names_ = support_under(obs, p["pos"][:2], float(p["pos"][2]))
+    by_ = {b["name"]: b for b in obs}; top_ = max((by_[n]["pos"][2] + by_[n]["dims"][2] / 2 for n in names_), default=None)
+    # fixBuild3d: at the start of the lift the cup BASE rests on the drip tray, so the held-object reference is the base on the
+    # support top (the release estimate may sit a few mm below it: 3c 60001 'invalid_support ... above the reference point')
+    ref_ = [float(p["pos"][0]), float(p["pos"][1]), max(float(p["pos"][2]), float(top_))] if top_ is not None else list(p["pos"])
+    sup, con = place_contact(obs, [float(p["pos"][0]), float(p["pos"][1])], float(ref_[2]), ref_)
     hm_lift = dict(hm, support=sup, contact=con) if sup else dict(hm)
+    rep_["lift_support_ref"] = {"estimate_base_z": round(float(p["pos"][2]), 4), "support_top_z": None if top_ is None else round(float(top_), 4), "ref_z": round(float(ref_[2]), 4)}
     hm_out = None
     if out_ is not None:
         f0 = pl.fk(side=side, q=list(lift["q"][0])); f1 = pl.fk(side=side, q=list(out_["q"][0]))
@@ -766,7 +807,7 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     out_ = _rev_seg(si_)
     if ins is None or lift is None:
         return {"success": False, "why": "placement memory has no recorded retreat/lower commanded path"}
-    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))
+    cap = _refuse_cap()
     for nm_, tr_ in (("reversed %s" % segs_a[0].get("phase"), ins), ("reversed %s" % lo_.get("phase"), lift), ("reversed slide_in", out_)):
         if tr_ is not None and joint_travel_deg(tr_["q"][0], tr_["q"]) > cap:
             return {"success": False, "why": "%s travels over the cap" % nm_}
@@ -814,7 +855,7 @@ def _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept):
     joints (planner op ik_rank), refusal over the travel cap, plan_cspace to the chosen approach configuration, then
     plan_grasp from that configuration (its goalset IK is seeded there, so it keeps the same branch). Returns a dict with
     success, r (approach = cspace move + plan_grasp approach, grasp, lift, goal_index), tries, fails, ranked."""
-    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); q0 = ep.q(side).tolist()[:7]
+    cap = _refuse_cap(); q0 = ep.q(side).tolist()[:7]
     aps = [{"pos": (np.asarray(gk["pos"], float) - approach * _tool_axis(gk)).tolist(), "quat": list(gk["quat"])} for gk in g]
     rk = pl.call("ik_rank", side=side, q_now=q0, poses=aps, obstacles=obs_grasp, other_spheres=osph)
     per = rk.get("per_pose") or []
@@ -827,7 +868,7 @@ def _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept):
         out["why"] = "no collision-free IK for any approach pose (%s)" % str(rk.get("status") or rk.get("error"))[:80]; return out
     for d in per:
         k = int(d["index"]); gk = g[k]
-        if float(d["travel_deg"]) > cap or float(d.get("j7_deg", 0.0)) > float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG)):
+        if float(d["travel_deg"]) > cap or float(d.get("j7_deg", 0.0)) > _refuse_cap7():
             fail_("approach IK over the travel cap"); continue
         ca = pl.plan_cspace(side=side, q_start=q0, q_goal=list(d["q"]), obstacles=obs_grasp, other_spheres=osph)
         if not ca.get("success"):
@@ -976,7 +1017,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
           "cup_in_tool_source": "robot estimate (perceived cup before the grasp; in-hand estimate after)",
           "staging": gd_stage or None, "approach_limit_deg": ok_sum, "calibration": _cal_summary(side),
           "ik_rank": None if ikr_ is None else {k__: v__ for k__, v__ in ikr_.items() if k__ not in ("r",)},
-          "travel_cap_deg": float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))}
+          "travel_cap_deg": float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)), "swing_policy": _swing_policy()}
     ep.grasp_diag = gd
     if not r or not r.get("success"):
         gd["failure"] = str(why)[:200]
@@ -1328,7 +1369,9 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
     (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}.
     probe=True (slot picks, fixBuild3): every 3rd waypoint also samples the arm's joint efforts (contact evidence from the
     robot's own sensing: largest change from the first sample) and, evaluation only, the simulated cup's displacement and tilt."""
-    check_travel(ep, side, traj)
+    traj = check_travel(ep, side, traj)
+    if getattr(ep, "_last_swing", None) is not None:
+        ep.slow_swings = list(getattr(ep, "slow_swings", None) or []) + [ep._last_swing]; ep._last_swing = None
     ep.acting = side
     a_, b_ = np.asarray(line[0], float), np.asarray(line[1], float); L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
     q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ))); worst = 0.0
@@ -1501,7 +1544,7 @@ def _stage_above(ep, side, gk, approach, obs, osph):
         if not rs_.get("success"):
             tried_.append({"dz_m": dz_, "back_m": back_, "ok": False, "status": str(rs_.get("status") or rs_.get("error"))[:60]}); continue
         tv_ = joint_travel_deg(ep.q(side), rs_["traj"]["q"])
-        if tv_ > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):          # F-SWING: refused before motion
+        if tv_ > _refuse_cap():          # F-SWING: refused before motion
             tried_.append({"dz_m": dz_, "back_m": back_, "ok": False, "travel_deg": round(tv_, 0), "status": "joint travel over the cap"}); continue
         tried_.append({"dz_m": dz_, "back_m": back_, "ok": True, "travel_deg": round(tv_, 0)})
         if best_ is None or tv_ < best_[0]:
@@ -2109,7 +2152,9 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
     st = getattr(ep, "_ready", None) or {}
     if side in st:
         return ep._ready_diag
-    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+    if _SPLIT["mode"] == "place" or (getattr(ep, "holding", None) or {}).get(side):
+        return getattr(ep, "_ready_diag", None)
+    cap = _refuse_cap(); cap7 = _refuse_cap7()
     diag = {"side": side, "cap_deg": cap}
     try:
         d = _spout_dir(side, goal["xy"], SPOUT_MIXES[0]); th = math.atan2(d[1], d[0])
@@ -2176,12 +2221,12 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
 def _to_ready(ep, side, objects):
     """Return to this episode's READY configuration (collision-checked plan_cspace within the cap). False if none/unplannable."""
     qr = (getattr(ep, "_ready", None) or {}).get(side)
-    if qr is None:
+    if qr is None or (getattr(ep, "holding", None) or {}).get(side):
         return False
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
     r_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(qr), obstacles=obs, other_spheres=osph)
-    if not r_.get("success") or joint_travel_deg(ep.q(side), r_["traj"]["q"]) > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):
+    if not r_.get("success") or joint_travel_deg(ep.q(side), r_["traj"]["q"]) > _refuse_cap():
         return False
     ep.phase = "return_ready"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return True
 
@@ -4983,7 +5028,7 @@ def run_station_primitives(ep):
         if sk not in H:
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
-        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0
+        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or [])
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
@@ -4994,7 +5039,8 @@ def run_station_primitives(ep):
         fbs = list(_LEDGER.values()); _LEDGER = None
         for f_ in fbs:
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
-        extra = dict(extra, fallbacks=fbs, cup_size_source=SIZE["source"], held=None if _CUPEST is None else _CUPEST.held)
+        extra = dict(extra, fallbacks=fbs, cup_size_source=SIZE["source"], held=None if _CUPEST is None else _CUPEST.held,
+                     slow_swings=list(getattr(ep, "slow_swings", None) or [])[n_sw:])
         if "facts" in extra:
             extra["facts"] = callers_ids(extra["facts"], prm_raw)
         if _CUPEST is not None and len(_CUPEST.events) > n_ev:
