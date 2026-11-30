@@ -210,6 +210,14 @@ def host_stop_reason(live_dir, live_routes, t_start, results=None, stale_s: floa
     return None
 
 
+def task_kind_of(t) -> Optional[str]:
+    """Kind of an EventLog task snapshot. The ledger stores it as 'task_kind' (memory.events TASK_FIELDS) and in the offer
+    payload's 'kind'; there is no 'kind' key on a snapshot. Agentic xArm run 16: --done-offer deliver_tray compared x.get('kind'),
+    which is always None, so the run never ended on the offered follow-on and ran to its 7200 s timeout."""
+    t = t or {}
+    return t.get("task_kind") or (t.get("payload") or {}).get("kind") or t.get("kind")
+
+
 def active_task_threads(out, procs) -> Dict[str, Any]:
     """Robots whose team is still inside a task thread (proc_state.json 'active' with a task; proc.py clears it when the thread
     ends). The task tree can look settled while that thread is still running finish(): ho.complete is published before
@@ -292,7 +300,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         cursor_join = max([int(e.get("seq") or 0) for e in prior] or [0])
         joined = {"seq": cursor_join, "events": len(prior),
                   "terminal_tasks": sorted(x["task_id"] for x in log.tasks() if x.get("status") not in ("offered", "claimed", "accepted", "in_progress")),
-                  "open_tasks": [{"task_id": x["task_id"], "kind": x.get("kind"), "status": x.get("status")} for x in log.tasks()
+                  "open_tasks": [{"task_id": x["task_id"], "kind": task_kind_of(x), "status": x.get("status")} for x in log.tasks()
                                  if x.get("status") in ("offered", "claimed", "accepted", "in_progress")]}
     t0 = time.time(); timeline, cursor = [], (joined or {}).get("seq", 0)
     if joined:
@@ -393,11 +401,11 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                     srv.handle("set_fact", *ev["set_fact"]); pending.remove(ev); timeline.append({"kind": "scenario_event", **ev, "t": time.time()})
             if done_task and done is None:      # stop when a task of this kind (not already terminal at join) reaches a terminal state
                 old_terminal = set((joined or {}).get("terminal_tasks") or [])
-                hit = next((x for x in log.tasks() if x.get("kind") == done_task and x["task_id"] not in old_terminal and x.get("status") not in OPEN), None)
+                hit = next((x for x in log.tasks() if task_kind_of(x) == done_task and x["task_id"] not in old_terminal and x.get("status") not in OPEN), None)
                 if hit:
                     done = {"kind": "task_terminal:" + done_task, "task_id": hit["task_id"], "status": hit.get("status"), "t": time.time()}
             if done_offer and done is None:     # partial-team runs: stop once the team has offered the follow-on (e.g. deliver_tray)
-                hit = next((x for x in log.tasks() if x.get("kind") == done_offer), None)
+                hit = next((x for x in log.tasks() if task_kind_of(x) == done_offer), None)
                 if hit:
                     offer_since = offer_since or time.time()
                     if time.time() - offer_since >= quiet_s:
