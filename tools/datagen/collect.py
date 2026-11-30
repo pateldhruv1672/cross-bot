@@ -2636,7 +2636,8 @@ def _retreat(ep, side, tcp, dt, gq, osph):
     obstacles). chain1, opt-in FIX["retreat_retry"]: the single 10 cm plan failed intermittently (planner-only replay of
     chain5 from the recorded state: the same call succeeds on one try and fails on another), which left the arm around
     the cup for the next stage. With the knob the plan is retried, also at 8 and 12 cm."""
-    dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry") else (0.10,)
+    # fixBuild3k: retries on by default (3h 60004: the tray retreat was not planned and the open gripper stayed around the cup)
+    dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry", True) else (0.10,)
     for n_, d_ in enumerate(dists):
         r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
         if r_.get("success"):
@@ -4158,6 +4159,28 @@ def _cup_inside_z(frames, xy, r, zlo, zhi, min_down=0.5):
     return {"median_z": float(np.median(a)), "n": int(a.size), "views": used}
 
 
+def _rim_down(frames, xy, r_top, z_sup, min_down=0.5):
+    """fixBuild3k: cup rim height from cameras looking DOWN (bird-eye; a wrist only when it looks down): depth points in the annulus
+    0.75 r_top .. r_top + 2 mm around the cup axis and 3-25 cm above the support, 90th percentile. Side views are excluded: in 3h 60004
+    the left wrist saw the cup from the side with the gripper around it and its top read 28 mm low. None = rim not visible."""
+    zs = []; used = []
+    for n, fr in frames.items():
+        T_ = np.asarray(fr["T_world_cam"], float)
+        if fr.get("depth_mm") is None or T_[2, 2] > -min_down:
+            continue
+        d = np.asarray(fr["depth_mm"], float) / 1000.0; K = np.asarray(fr["K"], float); v, u = np.nonzero(d > 0)
+        z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
+        Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
+        rr = np.hypot(Pw[0] - xy[0], Pw[1] - xy[1])
+        m = (rr > 0.75 * r_top) & (rr < r_top + 0.002) & (Pw[2] > z_sup + 0.03) & (Pw[2] < z_sup + 0.25)
+        if int(m.sum()) > 30:
+            zs.append(Pw[2][m]); used.append(n)
+    if not zs:
+        return None
+    a = np.concatenate(zs)
+    return {"rim_z": float(np.percentile(a, 90)), "n": int(a.size), "views": used}
+
+
 def _tray_support(frames, xyz, yaw_deg, top, table_size, cup_xy=None):
     """Measured support of the tray: bird-eye depth points on the tray floor (inner rectangle around the tag-solved centre,
     away from the rims and any cup on it). The tray rests on the table when its floor is at the table plane plus the declared
@@ -5117,7 +5140,24 @@ def run_station_primitives(ep):
         ev_["sim_place_check"] = {"ok": bool(r_.get("ok")), "reason": r_.get("failure")}
         ok = reached and at_target           # verified by re-perception (RGB-D + Cosmos + SAM 3) or the proprioceptive release estimate
         why = None if ok else (str(r_.get("failure")) if not reached else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
-        if ok and cup is not None and cup.get("rim_z") is not None and _fx("place_camera_verify", True):      # fixBuild3e: upright on the support
+        if ok and cup is not None and dst["kind"] != "machine_slot" and _fx("place_camera_verify", True):
+            # fixBuild3k (3h 60004: cup upright on the tray, but its rim came from the side-looking left wrist with the gripper around
+            # it and read 28 mm low; the bird-eye depth gives the base within 1 mm of the tray top): on a surface the rim must be SEEN
+            # from a downward view; height and base come from that rim and the target support; same tolerances
+            rd_ = _rim_down(fr, (rm["xyz"][:2] if rm is not None else cup["xy"]), float(SIZE["model"]["top_d"]) / 2, float(dst["z_base"]))
+            h_m = float(SIZE["model"]["h"])
+            if rd_ is None:
+                meas["upright_check"] = {"rim_visible": False, "perception_rim_z": cup.get("rim_z")}
+                ok = False; why = "cup rim not visible from a downward view after release: upright on the support not verified"
+            else:
+                ht_ = rd_["rim_z"] - float(dst["z_base"]); base_ = rd_["rim_z"] - h_m
+                meas["upright_check"] = {"rim_visible": True, "rim_z": round(rd_["rim_z"], 4), "rim_views": rd_["views"], "rim_points": rd_["n"],
+                                         "seen_height_mm": round(ht_ * 1e3, 1), "model_height_mm": round(h_m * 1e3, 1),
+                                         "base_minus_target_mm": round((base_ - float(dst["z_base"])) * 1e3, 1), "tol_mm": [PLACE_UPRIGHT_TOL_M * 1e3, PLACE_BASE_TOL_M * 1e3],
+                                         "perception_rim_z": cup.get("rim_z"), "source": "downward depth views on the cup rim annulus (side views excluded)"}
+                if abs(ht_ - h_m) > PLACE_UPRIGHT_TOL_M or abs(base_ - float(dst["z_base"])) > PLACE_BASE_TOL_M:
+                    ok = False; why = "cup not upright on the support after release (rim seen from above at %.0f mm over the support vs %.0f mm model height)" % (ht_ * 1e3, h_m * 1e3)
+        elif ok and cup is not None and cup.get("rim_z") is not None and _fx("place_camera_verify", True):      # fixBuild3e: upright on the support
             ht_ = float(cup["rim_z"]) - float(cup["z_base"]); h_m = float(SIZE["model"]["h"])
             meas["upright_check"] = {"seen_height_mm": round(ht_ * 1e3, 1), "model_height_mm": round(h_m * 1e3, 1), "base_minus_target_mm": round((float(cup["z_base"]) - float(dst["z_base"])) * 1e3, 1),
                                      "tol_mm": [PLACE_UPRIGHT_TOL_M * 1e3, PLACE_BASE_TOL_M * 1e3]}
