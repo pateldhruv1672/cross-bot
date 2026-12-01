@@ -15,11 +15,37 @@ import os
 import socket
 import time
 from multiprocessing.connection import Connection, answer_challenge, deliver_challenge
-from typing import List, Optional, Sequence
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .types import Detection2D
+
+
+KEY_FILE = Path.home() / ".config" / "crossbot" / "sam3_server.key"   # owner-only key file (Go2, xArm station, G1 station pickup)
+
+
+def resolve_key(key: Optional[str] = None) -> Tuple[str, str]:
+    """(key, source) for the SAM 3 server, same convention for every robot: an explicit key, else $SAM3_SERVER_KEY, else the
+    owner-only key file. The key value is never logged; only its source ("argument" / "env" / "key_file" / "missing") is."""
+    if key:
+        return key, "argument"
+    if os.environ.get("SAM3_SERVER_KEY"):
+        return os.environ["SAM3_SERVER_KEY"], "env"
+    try:
+        if KEY_FILE.exists():
+            v = KEY_FILE.read_text().strip()
+            if v:
+                return v, "key_file"
+    except OSError:
+        pass
+    return "", "missing"
+
+
+def key_available() -> bool:
+    """Kit-free preflight: a key of usable length can be resolved (value not returned)."""
+    return len(resolve_key()[0]) >= 16
 
 
 class Sam3Busy(TimeoutError):
@@ -29,9 +55,11 @@ class Sam3Busy(TimeoutError):
 class Sam3Client:
     def __init__(self, port: int = 18741, key: str | None = None, timeout_s: float = 300.0, persistent: Optional[bool] = None,
                  read_timeout_s: Optional[float] = None, connect_timeout_s: Optional[float] = None, host: str = "127.0.0.1"):
-        key = (key or os.environ.get("SAM3_SERVER_KEY", "")).encode()
+        key, self.key_source = resolve_key(key)
+        key = key.encode()
         if len(key) < 16:
-            raise RuntimeError("SAM3_SERVER_KEY is not set; start tools/perception/run_sam3_server.sh first")
+            raise RuntimeError(f"SAM 3 key not found (source {self.key_source}): set SAM3_SERVER_KEY or create {KEY_FILE} "
+                               "(the key the server was started with, tools/perception/run_sam3_server.sh)")
         self._key, self.port, self.host = key, int(port), host
         self.persistent = (os.environ.get("CROSSBOT_SAM3_PERSISTENT") == "1") if persistent is None else bool(persistent)
         self.read_timeout_s = float(read_timeout_s if read_timeout_s is not None else os.environ.get("CROSSBOT_SAM3_READ_TIMEOUT_S", "60"))
@@ -95,6 +123,11 @@ class Sam3Client:
             self.requests += 1
             if not (self.persistent and ok):         # per-request mode, or a failed persistent connection: release the server
                 self.close()
+
+    def provenance(self) -> dict:
+        """Where this client's detections come from, for results and journals (no key value)."""
+        return {"service": "sam3-image(server)", "host": self.host, "port": self.port, "key_source": self.key_source,
+                "requests": self.requests, "mean_latency_s": round(sum(self.latency) / len(self.latency), 3) if self.latency else None}
 
     # ---- API (unchanged)
     def segment(self, rgb: np.ndarray, concepts: Sequence[str]) -> List[Detection2D]:

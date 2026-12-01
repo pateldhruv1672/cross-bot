@@ -3922,7 +3922,7 @@ def go2(host, vlm: str = "cosmos", max_views: int = 5, cam_pitch: float = 0.0, c
 
 
 def _preflight(vlm: str = "cosmos", require_vlm: bool = True, odometry: str = "sim", **_) -> Optional[str]:
-    """Kit-free: map files, rig profile, policy weights, perception keys (not needed for navigation-only runs: require_vlm=false)."""
+    """Kit-free: map files, rig profile, policy weights, SAM 3 key (always: walks use SAM 3 person checks, require_vlm only adds the VLM)."""
     probs = []
     if odometry == "leg":
         try:
@@ -3942,8 +3942,8 @@ def _preflight(vlm: str = "cosmos", require_vlm: bool = True, odometry: str = "s
         from crossbot.robots.go2 import locomotion  # noqa: F401
     except Exception as e:
         probs.append(f"go2 policy module: {type(e).__name__}: {e}")
-    kf = Path(os.path.expanduser("~/.config/crossbot/sam3_server.key"))
-    if require_vlm and not (os.environ.get("SAM3_SERVER_KEY") or kf.exists()):
+    from crossbot.perception.sam3_client import key_available
+    if not key_available():          # SAM 3 person masks are used with and without the VLM (vlm=none is SAM 3-only)
         probs.append("no SAM 3 key (SAM3_SERVER_KEY or ~/.config/crossbot/sam3_server.key)")
     if vlm not in ("cosmos", "qwen", "none"):
         probs.append(f"vlm {vlm!r} not in cosmos|qwen|none")
