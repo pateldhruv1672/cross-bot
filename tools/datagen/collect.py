@@ -4319,6 +4319,15 @@ PERCEIVED = os.environ.get("CROSSBOT_PERCEIVED") == "1"     # make_coffee goals 
 _SEG = None
 
 
+def sam3_named():
+    """The cup segmenter for fact provenance: SAM 3 and where its masks came from (service, port, key source; never the key)."""
+    try:
+        p_ = _seg().provenance()
+        return "SAM 3 %s 127.0.0.1:%s, key from %s" % (p_.get("service"), p_.get("port"), p_.get("key_source"))
+    except Exception:
+        return "SAM 3"
+
+
 def _seg():
     global _SEG
     if _SEG is None:
@@ -5144,8 +5153,9 @@ def run_station_primitives(ep):
         return dict(rec, ok=ok_, failure=None if ok_ else "arm stopped %.1f deg from the start pose (limit %.1f)" % (e1, RETURN_HOME_OK_DEG),
                     final_joint_err_deg=round(e1, 2), final_joint_err_per_joint_deg=ej.round(2).tolist(), sim_s=round((ep.k - t0_) / PHYS_HZ, 2))
 
-    def fact_obs(eid, rm, sensor):
-        return {"s": eid, "p": "observed_at", "o": sensor, "source": "perception", "position": [round(v, 4) for v in rm["xyz"]],
+    def fact_obs(eid, rm, sensor, how="perception"):
+        """observed_at fact; `how` adds the method after the 'perception' category where a segmenter produced it (the cup: SAM 3)."""
+        return {"s": eid, "p": "observed_at", "o": sensor, "source": how, "position": [round(v, 4) for v in rm["xyz"]],
                 "yaw_deg": None if rm.get("yaw_deg") is None else round(rm["yaw_deg"], 2)}
 
     def see_cup(frames, near=None, near_tol=0.08, support_z=None):
@@ -5434,7 +5444,7 @@ def run_station_primitives(ep):
                         meas["placement_memory_invalidated"] = {"fact_id": placement_forget("customer_cup", "seen %.1f mm from the stored pose at inspect" % (d_ * 1e3)), "d_mm": round(d_ * 1e3, 1)}
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
-                facts.append(fact_obs("customer_cup", rm, sens))
+                facts.append(fact_obs("customer_cup", rm, sens, how="perception: cosmos+sam3+depth (segmenter " + sam3_named() + ")"))
                 facts.append({"s": "customer_cup", "p": "top_diameter_mm", "o": round(1e3 * float(SIZE["model"]["top_d"]), 1), "source": SIZE["source"]})      # scalar objects only
                 facts.append({"s": "customer_cup", "p": "height_mm", "o": round(1e3 * float(SIZE["model"]["h"]), 1), "source": SIZE["source"]})
                 sid, sev = cup_support(fr, rm["xyz"]); meas["cup_support"] = dict(sev, support=sid)
