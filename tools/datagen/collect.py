@@ -4319,6 +4319,15 @@ PERCEIVED = os.environ.get("CROSSBOT_PERCEIVED") == "1"     # make_coffee goals 
 _SEG = None
 
 
+def sam3_provenance():
+    """Which segmenter produced the cup masks, for result measurements (Sam3Client.provenance(): service, host, port, key
+    source; never the key). Kept out of fact sources so observed_at stays source 'perception' for deployment memory filters."""
+    try:
+        return dict(_seg().provenance(), segmenter="SAM 3")
+    except Exception as ex_:
+        return {"segmenter": "SAM 3", "provenance_error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+
+
 def _seg():
     global _SEG
     if _SEG is None:
@@ -5422,6 +5431,7 @@ def run_station_primitives(ep):
             # remembered cup stands on the table (not in the machine slot); a cup remembered elsewhere gives no size here
             on_table = (not mem["customer_cup"]) or (abs(float(mem["customer_cup"]["xyz"][2]) - top) < 0.01 and not in_slot_now(mem["customer_cup"]["xyz"], mem))
             cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=top if on_table else None)
+            meas["segmenter"] = {"customer_cup": sam3_provenance()}     # the cup observed_at below comes from these SAM 3 masks
             meas["cup_identity"] = cd.get("identity") if cup is None else cup.get("identity")
             if cup is None and cd.get("ambiguous"):
                 ambiguous_why = "customer cup ambiguous after a re-look: %d cup candidates, Cosmos votes %s (declared appearance: %s)" % (

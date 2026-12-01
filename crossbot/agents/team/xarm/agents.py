@@ -607,6 +607,9 @@ class XarmAudit(MemoryAuditNode):
             entry = {**entry, "ok": False, "why": "; ".join([x for x in [entry.get("why")] if x] + [prof_err])[:400]}
             out["feedback"] = ((out.get("feedback") or "") + " Memory audit: " + prof_err).strip()
         meas = res.get("measured") or {}
+        if isinstance(meas, dict) and isinstance(meas.get("segmenter"), dict):     # which segmenter produced the perceived facts (SAM 3)
+            self.ctx.journal("perception_provenance", agent=self.name, task=(state.get("task") or {}).get("task_id"), skill=step.get("skill"),
+                             seq=res.get("seq"), segmenter=meas["segmenter"])
         cal = meas.get("station_calibration") or ({"arm_bases": meas["arm_bases"], "reach_m": meas.get("reach_m")} if meas.get("arm_bases") else None)
         arms = self.model.arms(cal or sc.get("calibration"))
         holding = holding_of(state, arms or {"left": None, "right": None})

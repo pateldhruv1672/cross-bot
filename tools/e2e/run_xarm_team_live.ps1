@@ -41,6 +41,9 @@ git -C $PrimsWorktree merge-base --is-ancestor $MinPrims HEAD 2>$null
 if ($LASTEXITCODE -ne 0) { "station worktree $PrimsWorktree is not at $MinPrims or later (HEAD $(git -C $PrimsWorktree rev-parse --short HEAD)); update it first"; exit 6 }
 $NeoEnv = Join-Path $env:USERPROFILE ".crossbot\neo4j.env"
 if (-not (Test-Path $NeoEnv)) { "missing $NeoEnv"; exit 5 }
+# SAM 3 is required (Dhruv 2026-12-01): key present and the tunnel port LISTENING before the station (Isaac) starts
+& "$Repo\tools\e2e\ensure_sam3.ps1"
+if ($LASTEXITCODE -ne 0) { "SAM 3 preflight failed (exit $LASTEXITCODE): not starting Isaac"; exit 9 }
 $unix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $hex = -join ((1..8) | ForEach-Object { "{0:x}" -f (Get-Random -Max 16) })
 $Ns = "test:agent_teams:${unix}:${hex}"
 if (-not $Name) { $Name = "xteam_{0}_{1}_{2}" -f $Mode, $Scene, (Get-Date -Format MMdd_HHmmss) }

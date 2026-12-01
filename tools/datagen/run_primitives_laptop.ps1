@@ -18,6 +18,10 @@ $env:PYTHONUNBUFFERED="1"; $env:CROSSBOT_TRAY_SUPPORT="flat_v2"; $env:CROSSBOT_F
 $env:CROSSBOT_PRIMITIVES="1"; $env:CROSSBOT_LIVE_DIR="$Out\live\station"
 if (-not $env:CROSSBOT_MEMORY_NS) { $env:CROSSBOT_MEMORY_NS = "xarm_prims_{0}_{1}" -f $Name,(Get-Date -Format MMddHHmmss) }   # unique per run (stale memory caused F11)
 if (-not $env:CROSSBOT_COSMOS_URL) { $env:CROSSBOT_COSMOS_URL = "http://100.104.2.79:8001" }
+# SAM 3 is required (Dhruv 2026-12-01): the station segments the cup with SAM 3 (127.0.0.1:18741). Check before Isaac starts; a
+# failed preflight writes an EXIT line so a waiting team launcher ends instead of waiting for a station that never comes up.
+& "tools\e2e\ensure_sam3.ps1"
+if ($LASTEXITCODE -ne 0) { "EXIT $LASTEXITCODE $(Get-Date -Format o) SAM 3 preflight failed: Isaac not started" | Out-File "$Out\exit.txt"; exit $LASTEXITCODE }
 & C:\isaac-sim\python.bat tools/datagen/multitable.py --stage batch --tables 1 --table-plan "$Out\plan.json" --layouts docs/assets/tray_support/flat_v1/mt_check/layouts.json --port $Port --planner-host 100.104.2.79 --physics cpu --then-tray --open-cup --max-ticks $MaxTicks --out $Out *> "$Out\isaac.log"
 "EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File "$Out\exit.txt"
 # 1x multi-camera video (simulation time; 4x copy labelled) from the recorded frames, encoded after Isaac has exited
