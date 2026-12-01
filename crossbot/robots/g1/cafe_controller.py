@@ -963,6 +963,9 @@ class TopViewPublisher:
         files = self.store.files(fid)
         if files:                                       # the frame's own files, whatever its age (consumers check t_wall)
             obs["rgb"] = dict(files["rgb"], t_sim=obs.get("t_sim"), t_wall=obs.get("t_wall")); obs["depth"] = files["depth"]
+        prov = getattr(self.c.body, "top_segmenter_provenance", None)
+        if callable(prov):                              # SAM 3 required (perceptionPolicy 2026-12-01): which segmenter made people/tables
+            obs["segmenter"] = prov()
         self.perceived_last = fid
         self.c.top_view_perceived = obs
         self._atomic(self.d / "top_view_perceived.json", obs)

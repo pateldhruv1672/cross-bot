@@ -322,6 +322,20 @@ class PerceptionWorker:
         with self._lock:
             return list(self._order)
 
+    def segmenter_provenance(self) -> Dict:
+        """Where this worker's detections come from (segmenter provenance(): service, host, port, key_source; never the key),
+        or why there is none yet."""
+        if self._seg_error is not None:
+            return {"status": "unavailable", "why": self._seg_error}
+        seg = self._seg
+        if seg is None:
+            return {"status": "not_connected", "why": "segmenter not created yet (created on the first frame)"}
+        prov = getattr(seg, "provenance", None)
+        try:
+            return {"status": "ok", **(prov() if callable(prov) else {"service": type(seg).__name__})}
+        except Exception as e:                          # provenance must never break a publication
+            return {"status": "error", "why": f"{type(e).__name__}: {str(e)[:200]}"}
+
     def stop(self):
         self._stop = True; self._ev.set()
 

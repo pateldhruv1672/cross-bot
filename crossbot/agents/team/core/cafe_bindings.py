@@ -25,12 +25,18 @@ def _g1_preflight(body: str = "", usd: str = None, body_kwargs: dict = None, **_
     import importlib, inspect
     if not body:
         return "g1: no G1Body class named; owner g1Executor (G1-B1)"
+    probs = []
+    if (body_kwargs or {}).get("top_camera"):
+        # SAM 3 is required for every robot team (Dhruv 2026-12-01, perceptionPolicy): with the top camera on, the G1's
+        # people/table perception segments through the SAM 3 server, which refuses without its key. Checked here, value never read out.
+        from crossbot.perception.sam3_client import key_available, KEY_FILE
+        if not key_available():
+            probs.append(f"g1 top camera on but no SAM 3 key: set SAM3_SERVER_KEY or create {KEY_FILE} (SAM 3 is required)")
     try:
         mod = importlib.import_module("crossbot.robots.g1.cafe_controller")
         f = load_factory(body)
     except Exception as e:
-        return f"g1: {type(e).__name__}: {e}"
-    probs = []
+        return "; ".join(probs + [f"g1: {type(e).__name__}: {e}"])
     try:
         inspect.signature(f).bind(object(), **(body_kwargs or {}))
     except TypeError:

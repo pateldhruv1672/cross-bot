@@ -618,6 +618,11 @@ class CafeG1BodyR6(CafeG1Body):
         p = getattr(self, "_top_perc", None)
         return [] if p is None else p.completed()
 
+    def top_segmenter_provenance(self):
+        """The top-camera segmenter's provenance (SAM 3 server, key_source; no key value), or None without a perception worker."""
+        p = getattr(self, "_top_perc", None)
+        return None if p is None else p.segmenter_provenance()
+
     def _carrying(self) -> bool:
         return self._job is not None                  # bench hold is a setup action at the dock, before any pick/carry job
 
