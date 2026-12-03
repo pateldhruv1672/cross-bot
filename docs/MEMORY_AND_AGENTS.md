@@ -1,5 +1,7 @@
 # Memory, retrieval and agents
 
+> **Current system.** The live robots run per-robot LangGraph teams (`crossbot/agents/team/`) described in [ARCHITECTURE.md](ARCHITECTURE.md) and [../crossbot/agents/team/CONTRACT.md](../crossbot/agents/team/CONTRACT.md). The memory layers, write gate and retrieval benchmark below are still in use; the single-agent loop in `crossbot/agent/` is the earlier design, kept for the benchmarks.
+
 How Cross-Bot's robots remember, retrieve and act, which published work each part comes from, and how retrieval is
 benchmarked. Code: `crossbot/`. Tests: `tests/test_crossbot.py`, `tests/test_memory_spatial.py`, `tests/test_memory_neo4j.py` (needs `tools/memory/neo4j_service.sh test-start`). Benchmark: `crossbot/bench/`, configs in `configs/bench/`.
 

@@ -1,4 +1,12 @@
-# integration/thesis-system: the one thesis branch
+# Branches
+
+`main` holds the consolidated thesis code. On 2026-12-03 it was fast-forwarded to the head of `integration/thesis-system`, the branch into which all thesis work had been merged since 2026-11-26, so `main` now contains every merged change with its full history. Nothing was force-pushed and no branch was deleted.
+
+- **New work** branches from `main` and comes back through a pull request.
+- **`integration/thesis-system`** points at the same commit and is kept because the lab machines' run worktrees and code-sync jobs follow it. Keep the two branches identical: land changes on `main` and fast-forward `integration/thesis-system` (or the reverse), never let them diverge.
+- **Feature branches** (`agents/*`, `xarm-team/*`, `g1/*`, `perception/*`, ...) are kept on GitHub as history. Some carry one or two commits that were superseded or not merged; check `git log main..<branch>` before reviving one.
+
+## How the integration branch was built (2026-11-26)
 
 Consolidated on 2026-11-26 from `core/cafe-host` @ c510b56, which already contained `main` (e5004d4) and the previous
 `integration/thesis-system` (bf9fe00). The branches below were merged on top with `--no-ff`; every merge was textually clean.

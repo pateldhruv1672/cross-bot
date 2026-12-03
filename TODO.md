@@ -1,10 +1,10 @@
 # Cross-Bot: thesis implementation plan
 
-Working title (updated 2026-11-24): **Predict, Then Coordinate: Decentralized Heterogeneous Robot Teams that Choose Who Does What, and Where to Hand Over.** Research questions, metrics and the 299A/299B split: [docs/thesis/RESEARCH_QUESTIONS.md](docs/thesis/RESEARCH_QUESTIONS.md).
+Thesis title (current): **Cognitive Portability in Agentic Robotics: Benchmarking High-Level Reasoning Across Heterogeneous Robot Embodiments.** Current research questions, metrics and the DATA 299B benchmarks: [docs/thesis/RESEARCH_QUESTIONS.md](docs/thesis/RESEARCH_QUESTIONS.md). Current system: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Earlier working title: *Cognitive Portability: reusing a robot agent's memory, task progress and experience across embodiments.* That question is now RQ3 (scaling and transfer); sections 1-4 below are the original plan and remain the platform the new questions build on.
+> This file is the engineering plan written during DATA 299A and is kept as a record. Its 2026-11-24 framing ("Predict, Then Coordinate") has been replaced by the title above; outcome prediction is now RQ3 and embodiment transfer is RQ1.
 
-This file is the engineering plan for the thesis. It turns the design we agreed (see the Mana thesis notes and the literature review) into ordered work with dependencies and acceptance criteria. Status markers: `[x]` done and verified, `[~]` partly done, `[ ]` not started. "Verified" means checked by a test or a measured run, not just written.
+This file is the engineering plan for the thesis. It turns the design we agreed (see the thesis notes and the literature review) into ordered work with dependencies and acceptance criteria. Status markers: `[x]` done and verified, `[~]` partly done, `[ ]` not started. "Verified" means checked by a test or a measured run, not just written.
 
 ---
 

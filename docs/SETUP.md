@@ -1,5 +1,41 @@
 # Setup
 
+## Current system: agent teams in the Isaac Sim café
+
+**Machines.** A Windows laptop with an RTX 5080 runs Isaac Sim 6 with the window open and the team processes. An NVIDIA DGX Spark (GB10) runs the services below and the training jobs. Both are on one Tailscale network. Only one Isaac process runs per machine.
+
+**Services on the Spark**
+
+| Service | Port | Notes |
+|---|---|---|
+| Neo4j (memory canvas and EventLog) | 7687 | connection settings in `~/.crossbot/neo4j.env`; every run uses its own namespace (`test:agent_teams:<run>`) |
+| Cosmos-Reason2 server | 8001 | prediction check and scene reasoning ([COSMOS_SERVING.md](COSMOS_SERVING.md)) |
+| SAM 3 server | 18741 | bound to localhost on the Spark; the laptop reaches it with `tools/e2e/sam3_tunnel.ps1`; needs `SAM3_SERVER_KEY` |
+| cuRobo planner, xArm station | 18754 | default of `run_xarm_team_live.ps1` |
+| cuRobo planner, lowered café station | 18737 | `tools/curobo/start_cafe_planner.sh` |
+| cuRobo G1 arms | 18745 | `crossbot/robots/g1/curobo_arms.py` ([G1_CUROBO_ARMS.md](G1_CUROBO_ARMS.md)) |
+
+The planner services accept one client at a time and restart when it disconnects. Check them with `ss -ltn` on the Spark, not by opening a test connection.
+
+**Laptop.** Python environment from `requirements-crossbot.txt` (the launchers default to `C:\Users\Dhruv\robotics\venvs\agent-teams`). The planner is Qwen3.5-35B through OpenRouter: set `OPENROUTER_API_KEY` in the shell that starts a run, never in a file.
+
+**Launch**
+
+```powershell
+# Agentic xArm station (team mode); -Mode baseline runs the labelled fixed workflow instead
+& .\tools\e2e\run_xarm_team_live.ps1 -Scene 60004 -Mode team
+# Integrated café: preflight, host only, a subset of teams, or the full trial
+& .\tools\e2e\run_cafe.ps1 -Run C:\path\to\run_dir -Mode preflight
+# G1 + Go2 full teams against one café host
+& .\tools\e2e\run_fullsystem.ps1 -Run C:\path\to\run_dir -Ns test:agent_teams:<name>
+```
+
+Stop a running host by creating `<run_dir>\live\STOP`. Each run folder holds the host and team journals, planner calls, skill commands and results, and 1x multi-camera video.
+
+## Original bench setup (single xArm bench with simulated D435i cameras)
+
+The rest of this document is the setup of the first testbed (2026-11-10), still used by `sim_node.py` and `bridge/`.
+
 Two machines: the **RTX laptop** (Windows 11, Isaac Sim 6.0.1 at `C:\isaac-sim`) runs the simulator; the **DGX Spark** (Ubuntu 24.04 aarch64) serves the policy and stores data. Machine-specific values live in `bridge/config.json`; edit it first on a new pair of machines.
 
 ## 1. Network (both)
