@@ -5,7 +5,7 @@
 # Usage: run_policy_dev.sh <run_root> "<scenes;scenes;...>" <server_env.sh> "<make_plan extra args>"
 #   server_env.sh defines SERVER_PY, SERVER_SCRIPT, SERVER_CFG, NSERV, PORT0 (servers on PORT0..PORT0+NSERV-1, one per table)
 set -u
-W=~/Dhruv/wt/northstar; B=$1; IFS=';' read -ra BATCHES <<< "$2"; . "$3"; EXTRA=$4; mkdir -p $B
+W="$(dirname "$(readlink -f "$0")")/../../.."; B=$1; IFS=';' read -ra BATCHES <<< "$2"; . "$3"; EXTRA=$4; mkdir -p $B
 log(){ echo "$(date -Is) $*" >> $B/driver.log; }
 cd $W
 servers(){

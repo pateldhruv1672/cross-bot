@@ -3,7 +3,7 @@
 # Gates: MemAvailable >= 25 GiB, real D00154 machine asset present, planner reachable. Never stops other jobs.
 set -u
 R=$(readlink -f "$1"); shift
-cd ~/Dhruv/wt/northstar
+cd "$(dirname "$(readlink -f "$0")")/../../.."      # the worktree this launcher belongs to
 av=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
 [ "$av" -ge 25 ] || { echo "gate: MemAvailable ${av} GiB < 25" | tee $R/gate.txt; exit 3; }
 [ -f envs/coffee_lab/assets/simready/espresso_visual/D00154/simready_usd/D00154.usd ] || ls envs/coffee_lab/assets/simready/espresso_visual/D00154 >/dev/null 2>&1 || { echo "gate: D00154 asset missing" | tee $R/gate.txt; exit 4; }
