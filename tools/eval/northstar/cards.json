@@ -667,6 +667,42 @@
      "runs": []
     }
    }
+  },
+  "lewm.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/wm/openjepa/server.py (OpenJEPA LeWM + CEM, goal image = last frame of the same scene demonstration)",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "experimental",
+   "history": {}
+  },
+  "lewm.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "tools/wm/openjepa/server.py (OpenJEPA LeWM + CEM, goal image = last frame of the same scene demonstration)",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "experimental",
+   "history": {}
   }
  },
  "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."

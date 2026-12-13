@@ -380,11 +380,17 @@ def _policy_stage(stage, ep, a_arm, b_arm, srv):
     prev = np.concatenate([ep.tgt["left"][0], [gripper_norm_from_sim(float(ep.tgt["left"][1]))], ep.tgt["right"][0], [gripper_norm_from_sim(float(ep.tgt["right"][1]))]]).astype(float)
     g = ep.sc["goal"]; tray = ep.sc["fixtures"]["tray"]["pos"]; st = {"pos_prev": None, "max_btn": 0.0}; lat = []
 
+    # Execution speed (Dhruv 2026-12-12): CROSSBOT_EXEC_SPEED=0.1 spreads every policy action over 10 recorded frames,
+    # so the arm follows the same targets at 10% of the trained velocity. 1 = standard protocol.
+    speed = float(os.environ.get("CROSSBOT_EXEC_SPEED", "1")); K = max(1, int(round(1.0 / speed)))
+    # Stop the rollout once the cup has fallen (tilt above this many degrees); unset = standard protocol.
+    fall_deg = float(os.environ["CROSSBOT_STOP_TILT_DEG"]) if os.environ.get("CROSSBOT_STOP_TILT_DEG") else None
+
     def tick(target):
         nonlocal prev
         n0 = tap.n; i = 0
-        while tap.n == n0:
-            f = min(1.0, (i + 1) / CL.SUB); v = prev + (target - prev) * f
+        while tap.n - n0 < K:
+            f = min(1.0, (i + 1) / (CL.SUB * K)); v = prev + (target - prev) * f
             ep.tgt["left"] = (v[0:7].copy(), gripper_sim_from_norm(v[7])); ep.tgt["right"] = (v[8:15].copy(), gripper_sim_from_norm(v[15]))
             ep.step(1); i += 1
         prev = target.copy()
@@ -406,7 +412,7 @@ def _policy_stage(stage, ep, a_arm, b_arm, srv):
     if tap.last is None:
         tick(prev)
     conn.send({"op": "start", "skill": k, "task": task}); conn.recv(); ep.phase = f"policy_{name}"; ep.chain_stage = name
-    held = still = t = 0
+    held = still = t = 0; fell = False
     while t < cap:
         L = tap.last; a_ = L["armst"]
         state = a_["left"]["q"] + [a_["left"]["gripper"]] + a_["right"]["q"] + [a_["right"]["gripper"]]
@@ -420,9 +426,13 @@ def _policy_stage(stage, ep, a_arm, b_arm, srv):
         held = held + 1 if cond() else 0
         if held >= PC.HOLD_T and still >= PC.STILL_T:
             break
+        if fall_deg is not None and PC._tilt(tap.last["object_pose"]["quat"]) > fall_deg:
+            fell = True
+            break
     try:
         conn.send({"op": "bye"}); conn.recv(); conn.close()
     except Exception:
         pass
-    return {"ok": held >= PC.HOLD_T, "failure": None if held >= PC.HOLD_T else ("cap" if t >= cap else "condition lost"), "ticks": t, "cap": cap,
+    return {"ok": held >= PC.HOLD_T and not fell, "failure": "cup fell" if fell else (None if held >= PC.HOLD_T else ("cap" if t >= cap else "condition lost")), "ticks": t, "cap": cap,
+            "exec_speed": speed, "frames_per_action": K,
             "policy": hello.get("name"), "latency_ms_p50": float(np.median(lat)) if lat else None}
